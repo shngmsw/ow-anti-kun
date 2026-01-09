@@ -28,20 +28,6 @@ body { background-color: #0f172a; color: #e2e8f0; font-family: 'Noto Sans JP', s
 .badge-poke { background: #f59e0b; color: #000; }
 .badge-null { background: #f8fafc; color: #0f172a; }
 
-.number-badge {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    background: rgba(0, 0, 0, 0.8);
-    color: #fbbf24; /* amber-400 */
-    font-size: 10px;
-    font-weight: 900;
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: 1px solid #fbbf24;
-    z-index: 30;
-}
-
 .slot { background: rgba(30, 41, 59, 0.5); border: 2px dashed #475569; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s; }
 .slot-filled { border-style: solid; background: #1e293b; }
 
@@ -74,16 +60,3 @@ body { background-color: #0f172a; color: #e2e8f0; font-family: 'Noto Sans JP', s
 .labels-container { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-height: 14px; overflow: hidden; transition: max-height 0.3s ease; }
 .rank-card:hover .labels-container { max-height: 200px; }
 .label-item { display: inline-block; padding: 1px 4px; border-radius: 4px; border-width: 1px; font-size: 7px; font-weight: 700; white-space: nowrap; }
-
-/* 音声入力ボタンのアニメーション */
-#voice-btn.recording {
-    background: #ef4444;
-    border-color: #ef4444;
-    color: white;
-    animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.7; }
-}
