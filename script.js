@@ -49,6 +49,9 @@ const HERO_DATA = [
 let selectedHeroes = [];
 let isRoleQueue = true;
 let apiImages = {};
+let heroNumberMap = {}; // 番号 -> ヒーローオブジェクトのマップ
+let selectionHistory = []; // Undo用の履歴
+let recognition; // Web Speech API
 
 async function fetchImages() {
     try {
@@ -62,8 +65,10 @@ async function fetchImages() {
 
 window.onload = async () => {
     apiImages = await fetchImages();
-    changeTab('tank');
+    renderAllHeroGrids();
     updateUI();
+    initVoiceInput();
+    initKeyboardShortcuts();
 };
 
 function toggleRoleQueue() {
@@ -86,30 +91,34 @@ function toggleRoleQueue() {
     updateUI();
 }
 
-function changeTab(role) {
-    document.querySelectorAll('.tab-btn').forEach(b => {
-        b.classList.remove('active-tank', 'active-damage', 'active-support');
-    });
-    const activeBtn = document.getElementById(`tab-${role}`);
-    if (activeBtn) activeBtn.classList.add(`active-${role}`);
-    renderHeroGrid(role);
-}
-
-function renderHeroGrid(role) {
-    const grid = document.getElementById('hero-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
-    HERO_DATA.filter(h => h.role === role).forEach(hero => {
-        const isSelected = selectedHeroes.some(h => h.id === hero.id);
-        const card = document.createElement('div');
-        card.className = `hero-card rounded-lg ${isSelected ? 'active' : ''}`;
-        card.innerHTML = `
-            <div class="badge badge-${hero.archetype}">${hero.archetype}</div>
-            <div class="hero-img-container"><img src="${apiImages[hero.id] || `https://static.playoverwatch.com/heroportrait/${hero.id}.png`}" class="hero-img"></div>
-            <div class="hero-label">${hero.name}</div>
-        `;
-        card.onclick = () => toggleHero(hero);
-        grid.appendChild(card);
+function renderAllHeroGrids() {
+    heroNumberMap = {};
+    let globalIndex = 1;
+    
+    ['tank', 'damage', 'support'].forEach(role => {
+        const grid = document.getElementById(`hero-grid-${role}`);
+        if (!grid) return;
+        grid.innerHTML = '';
+        
+        const roleHeroes = HERO_DATA.filter(h => h.role === role);
+        roleHeroes.forEach((hero, i) => {
+            const number = globalIndex % 10; // 1-9, 0
+            heroNumberMap[globalIndex] = hero;
+            
+            const isSelected = selectedHeroes.some(h => h.id === hero.id);
+            const card = document.createElement('div');
+            card.className = `hero-card rounded-lg ${isSelected ? 'active' : ''}`;
+            card.innerHTML = `
+                <div class="number-badge">${number === 0 ? '0' : number}</div>
+                <div class="badge badge-${hero.archetype}">${hero.archetype}</div>
+                <div class="hero-img-container"><img src="${apiImages[hero.id] || `https://static.playoverwatch.com/heroportrait/${hero.id}.png`}" class="hero-img"></div>
+                <div class="hero-label">${hero.name}</div>
+            `;
+            card.onclick = () => toggleHero(hero);
+            grid.appendChild(card);
+            
+            globalIndex++;
+        });
     });
 }
 
@@ -117,6 +126,7 @@ function toggleHero(hero) {
     const idx = selectedHeroes.findIndex(h => h.id === hero.id);
     if (idx >= 0) {
         selectedHeroes.splice(idx, 1);
+        selectionHistory.push({ action: 'remove', hero });
     } else {
         if (selectedHeroes.length >= 5) return;
         if (isRoleQueue) {
@@ -124,22 +134,19 @@ function toggleHero(hero) {
             if (selectedHeroes.filter(h => h.role === hero.role).length >= limit) return;
         }
         selectedHeroes.push(hero);
+        selectionHistory.push({ action: 'add', hero });
     }
     updateUI();
 }
 
 function removeHero(hero) {
     selectedHeroes = selectedHeroes.filter(h => h.id !== hero.id);
+    selectionHistory.push({ action: 'remove', hero });
     updateUI();
 }
 
 function toggleExpand(role) {
-    const moreDiv = document.getElementById(`more-${role}`);
-    const arrow = document.querySelector(`#expand-${role} .arrow-icon`);
-    if (moreDiv && arrow) {
-        const isOpen = moreDiv.classList.toggle('open');
-        arrow.classList.toggle('open', isOpen);
-    }
+    // この関数は廃止（カンバンボードでスクロール式になるため）
 }
 
 function updateUI() {
@@ -159,11 +166,7 @@ function updateUI() {
             renderSlot(container, selectedHeroes[i], null);
         }
     }
-    const currentTabBtn = document.querySelector('.tab-btn[class*="active"]');
-    if (currentTabBtn) {
-        const currentTab = currentTabBtn.id.replace('tab-', '');
-        renderHeroGrid(currentTab);
-    }
+    renderAllHeroGrids();
     calculateTeamAntis();
 }
 
@@ -241,9 +244,8 @@ function calculateTeamAntis() {
     });
 
     ['tank', 'damage', 'support'].forEach(role => {
-        const topContainer = document.getElementById(`results-${role}`);
-        const moreContainer = document.getElementById(`more-${role}`);
-        if (!topContainer || !moreContainer) return;
+        const kanbanContainer = document.getElementById(`kanban-${role}`);
+        if (!kanbanContainer) return;
 
         const roleHeroes = scoredHeroes.filter(h => h.role === role).sort((a, b) => b.score - a.score);
         
@@ -285,12 +287,7 @@ function calculateTeamAntis() {
                 </div>`;
         };
 
-        const topHeroes = roleHeroes.filter(h => h.rank <= 3);
-        const topDisplay = topHeroes.length >= 3 ? topHeroes : roleHeroes.slice(0, 3);
-        const moreDisplay = roleHeroes.slice(topDisplay.length);
-
-        topContainer.innerHTML = topDisplay.map(h => renderHeroRow(h)).join('');
-        moreContainer.innerHTML = moreDisplay.map(h => renderHeroRow(h)).join('');
+        kanbanContainer.innerHTML = roleHeroes.map(h => renderHeroRow(h)).join('');
     });
 }
 
@@ -349,4 +346,156 @@ function renderDbTable() {
     });
     container.innerHTML = html + `</div>`;
 }
-function clearTeam() { selectedHeroes = []; updateUI(); }
+function clearTeam() { 
+    selectedHeroes = []; 
+    selectionHistory = [];
+    updateUI(); 
+}
+
+// キーボードショートカット初期化
+function initKeyboardShortcuts() {
+    document.addEventListener('keydown', (e) => {
+        // モーダルやinput要素がフォーカス中は無効化
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        const modal = document.getElementById('db-modal');
+        if (modal && modal.classList.contains('open')) return;
+        
+        // 数字キー 0-9
+        if (e.key >= '0' && e.key <= '9' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            handleNumberKeySelection(parseInt(e.key));
+        }
+        
+        // Backspace: 最後のヒーローを削除
+        if (e.key === 'Backspace') {
+            e.preventDefault();
+            if (selectedHeroes.length > 0) {
+                const lastHero = selectedHeroes[selectedHeroes.length - 1];
+                removeHero(lastHero);
+            }
+        }
+        
+        // R or Escape: リセット
+        if (e.key === 'r' || e.key === 'R' || e.key === 'Escape') {
+            e.preventDefault();
+            clearTeam();
+        }
+        
+        // Ctrl+Z: Undo
+        if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+            e.preventDefault();
+            handleUndo();
+        }
+    });
+}
+
+function handleNumberKeySelection(num) {
+    // 数字0は10番目を意味する
+    let targetIndex = num === 0 ? 10 : num;
+    
+    // 各ロールを順番に探索
+    let currentIndex = 1;
+    for (const role of ['tank', 'damage', 'support']) {
+        const roleHeroes = HERO_DATA.filter(h => h.role === role);
+        for (const hero of roleHeroes) {
+            if (currentIndex === targetIndex || (currentIndex % 10 === num && num !== 0)) {
+                toggleHero(hero);
+                return;
+            }
+            currentIndex++;
+        }
+    }
+}
+
+function handleUndo() {
+    if (selectionHistory.length === 0) return;
+    
+    const last = selectionHistory.pop();
+    if (last.action === 'add') {
+        // 追加を取り消し = 削除（履歴に追加しない）
+        selectedHeroes = selectedHeroes.filter(h => h.id !== last.hero.id);
+    } else {
+        // 削除を取り消し = 追加（履歴に追加しない）
+        if (selectedHeroes.length < 5) {
+            selectedHeroes.push(last.hero);
+        }
+    }
+    
+    updateUI();
+}
+
+function toggleShortcutHelp() {
+    const helpPanel = document.getElementById('shortcut-help');
+    if (helpPanel) {
+        helpPanel.classList.toggle('hidden');
+    }
+}
+
+// Web Speech API実装
+function initVoiceInput() {
+    if (!('webkitSpeechRecognition' in window)) {
+        console.log('音声認識非対応ブラウザ');
+        return;
+    }
+    
+    // 音声入力ボタンを表示
+    const voiceBtn = document.getElementById('voice-btn');
+    if (voiceBtn) {
+        voiceBtn.classList.remove('hidden');
+    }
+    
+    recognition = new webkitSpeechRecognition();
+    recognition.lang = 'ja-JP';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    
+    recognition.onresult = (event) => {
+        const transcript = event.results[event.results.length - 1][0].transcript;
+        handleVoiceCommand(transcript);
+    };
+    
+    recognition.onerror = (event) => {
+        console.error('音声認識エラー:', event.error);
+        const btn = document.getElementById('voice-btn');
+        if (btn) btn.classList.remove('recording');
+    };
+    
+    recognition.onend = () => {
+        const btn = document.getElementById('voice-btn');
+        if (btn) btn.classList.remove('recording');
+    };
+}
+
+function handleVoiceCommand(text) {
+    const normalized = text.trim().toLowerCase();
+    
+    // リセットコマンド
+    if (normalized.includes('リセット') || normalized.includes('クリア')) {
+        clearTeam();
+        return;
+    }
+    
+    // ヒーロー名検索（部分一致）
+    const hero = HERO_DATA.find(h => 
+        normalized.includes(h.name.toLowerCase()) || 
+        normalized.includes(h.id.toLowerCase())
+    );
+    
+    if (hero) {
+        toggleHero(hero);
+    }
+}
+
+function toggleVoiceInput() {
+    if (!recognition) return;
+    
+    const btn = document.getElementById('voice-btn');
+    
+    if (btn.classList.contains('recording')) {
+        recognition.stop();
+        btn.classList.remove('recording');
+    } else {
+        recognition.start();
+        btn.classList.add('recording');
+    }
+}
