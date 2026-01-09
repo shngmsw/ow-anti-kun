@@ -46,9 +46,50 @@ const HERO_DATA = [
     { id: "zenyatta", name: "ゼニヤッタ", role: "support", archetype: 'poke', matchups: { dive: 1, rush: 2, poke: 2 }, antis: { "レッキング・ボール": 2, "ドゥームフィスト": 2, "ジャンカークイーン": 1, "D.Va": 2, "ベンチャー": 3, "ソンブラ": 2, "トレーサー": 3, "ゲンジ": 3 } }
 ];
 
+const LAYOUTS = {
+    jis: [
+        '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '^',
+        'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '@', '[',
+        'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', ':', ']',
+        'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', '\\'
+    ],
+    us: [
+        '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=',
+        'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']',
+        'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '\\',
+        'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'
+    ]
+};
+
+let currentLayout = localStorage.getItem('ow-layout') || 'jis';
 let selectedHeroes = [];
 let isRoleQueue = true;
 let apiImages = {};
+
+function getHeroKey(hero) {
+    const roleStartIndex = { tank: 0, damage: 12, support: 35 }; // Approximate index based on HERO_DATA order
+    const heroesInRole = HERO_DATA.filter(h => h.role === hero.role);
+    const heroIndexInRole = heroesInRole.findIndex(h => h.id === hero.id);
+
+    let layoutOffset = 0;
+    if (hero.role === 'damage') layoutOffset = 12;
+    if (hero.role === 'support') layoutOffset = 35; // Row 4 (Z row) starts at index 35-36
+
+    const layoutKeys = LAYOUTS[currentLayout];
+    // We need a stable way to map HERO_DATA index to layout key
+    const globalIdx = HERO_DATA.findIndex(h => h.id === hero.id);
+    // Adjusting globalIdx to skip gaps if any, but since we map directly:
+    return layoutKeys[globalIdx] || '';
+}
+
+function switchLayout(layout) {
+    currentLayout = layout;
+    localStorage.setItem('ow-layout', layout);
+    document.querySelectorAll('.layout-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.layout === layout);
+    });
+    renderAllGrids();
+}
 
 async function fetchImages() {
     try {
@@ -62,8 +103,28 @@ async function fetchImages() {
 
 window.onload = async () => {
     apiImages = await fetchImages();
-    changeTab('tank');
+    switchLayout(currentLayout);
     updateUI();
+
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+        const key = e.key.toLowerCase();
+        const layoutKeys = LAYOUTS[currentLayout];
+        const heroIdx = layoutKeys.indexOf(key);
+
+        if (heroIdx !== -1 && HERO_DATA[heroIdx]) {
+            toggleHero(HERO_DATA[heroIdx]);
+        } else if (key === 'backspace') {
+            selectedHeroes.pop();
+            updateUI();
+        } else if (key === 'escape' || key === 'r') {
+            clearTeam();
+        } else if (key === ' ') {
+            e.preventDefault();
+            toggleRoleQueue();
+        }
+    });
 };
 
 function toggleRoleQueue() {
@@ -86,30 +147,25 @@ function toggleRoleQueue() {
     updateUI();
 }
 
-function changeTab(role) {
-    document.querySelectorAll('.tab-btn').forEach(b => {
-        b.classList.remove('active-tank', 'active-damage', 'active-support');
-    });
-    const activeBtn = document.getElementById(`tab-${role}`);
-    if (activeBtn) activeBtn.classList.add(`active-${role}`);
-    renderHeroGrid(role);
-}
-
-function renderHeroGrid(role) {
-    const grid = document.getElementById('hero-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
-    HERO_DATA.filter(h => h.role === role).forEach(hero => {
-        const isSelected = selectedHeroes.some(h => h.id === hero.id);
-        const card = document.createElement('div');
-        card.className = `hero-card rounded-lg ${isSelected ? 'active' : ''}`;
-        card.innerHTML = `
-            <div class="badge badge-${hero.archetype}">${hero.archetype}</div>
-            <div class="hero-img-container"><img src="${apiImages[hero.id] || `https://static.playoverwatch.com/heroportrait/${hero.id}.png`}" class="hero-img"></div>
-            <div class="hero-label">${hero.name}</div>
-        `;
-        card.onclick = () => toggleHero(hero);
-        grid.appendChild(card);
+function renderAllGrids() {
+    ['tank', 'damage', 'support'].forEach(role => {
+        const grid = document.getElementById(`hero-grid-${role}`);
+        if (!grid) return;
+        grid.innerHTML = '';
+        HERO_DATA.filter(h => h.role === role).forEach(hero => {
+            const isSelected = selectedHeroes.some(h => h.id === hero.id);
+            const key = getHeroKey(hero);
+            const card = document.createElement('div');
+            card.className = `hero-card rounded-lg ${isSelected ? 'active' : ''}`;
+            card.innerHTML = `
+                <div class="key-badge">${key.toUpperCase()}</div>
+                <div class="badge badge-${hero.archetype}">${hero.archetype}</div>
+                <div class="hero-img-container"><img src="${apiImages[hero.id] || `https://static.playoverwatch.com/heroportrait/${hero.id}.png`}" class="hero-img"></div>
+                <div class="hero-label">${hero.name}</div>
+            `;
+            card.onclick = () => toggleHero(hero);
+            grid.appendChild(card);
+        });
     });
 }
 
@@ -159,11 +215,7 @@ function updateUI() {
             renderSlot(container, selectedHeroes[i], null);
         }
     }
-    const currentTabBtn = document.querySelector('.tab-btn[class*="active"]');
-    if (currentTabBtn) {
-        const currentTab = currentTabBtn.id.replace('tab-', '');
-        renderHeroGrid(currentTab);
-    }
+    renderAllGrids();
     calculateTeamAntis();
 }
 
@@ -197,13 +249,13 @@ function calculateTeamAntis() {
     resultsDiv.classList.remove('hidden');
 
     const enemyArchTypes = { dive: 0, rush: 0, poke: 0 };
-    selectedHeroes.forEach(h => { if(h.archetype !== 'null') enemyArchTypes[h.archetype]++; });
+    selectedHeroes.forEach(h => { if (h.archetype !== 'null') enemyArchTypes[h.archetype]++; });
 
     const scoredHeroes = HERO_DATA.map(h => {
         let base = 50.0;
         let antiImpact = 0;
-        let advantageList = []; 
-        let disadvantageList = []; 
+        let advantageList = [];
+        let disadvantageList = [];
 
         const archImpactMultiplier = h.role === 'support' ? 1.5 : 1.0;
 
@@ -213,8 +265,8 @@ function calculateTeamAntis() {
                 const labelMap = { dive: 'ダイブ', rush: 'ラッシュ', poke: 'ポーク' };
                 const scoreDelta = (rating - 2) * 5 * count * archImpactMultiplier;
                 antiImpact += scoreDelta;
-                if(rating >= 3) advantageList.push(`${labelMap[arch]}に強い`);
-                else if(rating <= 1) disadvantageList.push(`${labelMap[arch]}に弱い`);
+                if (rating >= 3) advantageList.push(`${labelMap[arch]}に強い`);
+                else if (rating <= 1) disadvantageList.push(`${labelMap[arch]}に弱い`);
             }
         });
 
@@ -236,7 +288,7 @@ function calculateTeamAntis() {
 
         let finalScore = base + antiImpact;
         finalScore = Math.max(10, Math.min(99, finalScore));
-        
+
         return { ...h, score: finalScore, advantages: Array.from(new Set(advantageList)), disadvantages: Array.from(new Set(disadvantageList)) };
     });
 
@@ -246,7 +298,7 @@ function calculateTeamAntis() {
         if (!topContainer || !moreContainer) return;
 
         const roleHeroes = scoredHeroes.filter(h => h.role === role).sort((a, b) => b.score - a.score);
-        
+
         let currentRank = 0;
         let lastScore = -1;
         roleHeroes.forEach((h, i) => {
@@ -257,50 +309,51 @@ function calculateTeamAntis() {
             h.rank = currentRank;
         });
 
-        const renderHeroRow = (h) => {
-            const displayScore = Math.round(h.score * 10) / 10;
-            const color = role === 'tank' ? '#3b82f6' : (role === 'damage' ? '#ef4444' : '#22c55e');
-            const roleClass = role === 'tank' ? 'role-tank' : (role === 'damage' ? 'role-damage' : 'role-support');
-            const labels = displayScore >= 50 ? h.advantages : h.disadvantages;
-            const labelStyle = displayScore >= 50 ? "bg-blue-500/20 text-blue-300 border-blue-500/30" : "bg-red-500/20 text-red-300 border-red-500/30";
-            const rankClass = h.rank <= 3 ? `rank-${h.rank}` : '';
+        const topHeroes = roleHeroes.slice(0, 3);
+        const moreDisplay = roleHeroes.slice(3);
 
-            return `
-                <div class="rank-card ${roleClass} ${rankClass} p-2 rounded flex items-center gap-3" style="color: ${color}">
-                    <div class="w-10 h-10 rounded bg-slate-900 overflow-hidden flex-shrink-0 p-0.5">
-                        <img src="${apiImages[h.id] || `https://static.playoverwatch.com/heroportrait/${h.id}.png`}" class="w-full h-full object-contain">
-                    </div>
-                    <div class="flex-grow min-w-0">
-                        <div class="flex justify-between items-start gap-1">
-                            <span class="text-[10px] font-black uppercase text-slate-100 truncate">${h.name}</span>
-                            <span class="font-black text-[10px] flex-shrink-0">${displayScore}%</span>
-                        </div>
-                        <div class="w-full bg-slate-950 h-1 rounded-full overflow-hidden my-1">
-                            <div class="h-full" style="width: ${displayScore}%; background-color:${color}"></div>
-                        </div>
-                        <div class="labels-container">
-                            ${labels.map(l => `<span class="label-item ${labelStyle}">${l}</span>`).join('')}
-                        </div>
-                    </div>
-                </div>`;
-        };
-
-        const topHeroes = roleHeroes.filter(h => h.rank <= 3);
-        const topDisplay = topHeroes.length >= 3 ? topHeroes : roleHeroes.slice(0, 3);
-        const moreDisplay = roleHeroes.slice(topDisplay.length);
-
-        topContainer.innerHTML = topDisplay.map(h => renderHeroRow(h)).join('');
-        moreContainer.innerHTML = moreDisplay.map(h => renderHeroRow(h)).join('');
+        topContainer.innerHTML = topHeroes.map((h, i) => renderHeroRow(h, i === 0)).join('');
+        moreContainer.innerHTML = moreDisplay.map(h => renderHeroRow(h, false)).join('');
     });
 }
 
-function openDbModal() { 
+const renderHeroRow = (h, isTop) => {
+    const displayScore = Math.round(h.score * 10) / 10;
+    const color = h.role === 'tank' ? '#3b82f6' : (h.role === 'damage' ? '#ef4444' : '#22c55e');
+    const roleClass = h.role === 'tank' ? 'role-tank' : (h.role === 'damage' ? 'role-damage' : 'role-support');
+    const labels = displayScore >= 50 ? h.advantages : h.disadvantages;
+    const labelStyle = displayScore >= 50 ? "bg-blue-500/20 text-blue-300 border-blue-500/30" : "bg-red-500/20 text-red-300 border-red-500/30";
+    const rankClass = h.rank <= 3 ? `rank-${h.rank}` : '';
+    const topClass = isTop ? 'top-recommend' : '';
+
+    return `
+        <div class="rank-card ${roleClass} ${rankClass} ${topClass} p-2 rounded flex items-center gap-3" style="color: ${color}">
+            ${isTop ? '<div class="top-badge">TOP 추천</div>' : ''}
+            <div class="w-10 h-10 rounded bg-slate-900 overflow-hidden flex-shrink-0 p-0.5">
+                <img src="${apiImages[h.id] || `https://static.playoverwatch.com/heroportrait/${h.id}.png`}" class="w-full h-full object-contain">
+            </div>
+            <div class="flex-grow min-w-0">
+                <div class="flex justify-between items-start gap-1">
+                    <span class="text-[10px] font-black uppercase text-slate-100 truncate">${h.name}</span>
+                    <span class="font-black text-[10px] flex-shrink-0">${displayScore}%</span>
+                </div>
+                <div class="w-full bg-slate-950 h-1 rounded-full overflow-hidden my-1">
+                    <div class="h-full" style="width: ${displayScore}%; background-color:${color}"></div>
+                </div>
+                <div class="labels-container">
+                    ${labels.map(l => `<span class="label-item ${labelStyle}">${l}</span>`).join('')}
+                </div>
+            </div>
+        </div>`;
+};
+
+function openDbModal() {
     const modal = document.getElementById('db-modal');
     if (modal) { modal.classList.add('open'); renderDbTable(); }
 }
-function closeDbModal() { 
+function closeDbModal() {
     const modal = document.getElementById('db-modal');
-    if (modal) modal.classList.remove('open'); 
+    if (modal) modal.classList.remove('open');
 }
 
 function renderDbTable() {
@@ -311,9 +364,9 @@ function renderDbTable() {
         if (roleOrder[a.role] !== roleOrder[b.role]) return roleOrder[a.role] - roleOrder[b.role];
         return a.name.localeCompare(b.name, 'ja');
     });
-    
+
     let html = `<div class="divide-y divide-slate-900">`;
-    
+
     let currentRole = '';
     sorted.forEach(h => {
         if (currentRole !== h.role) {
@@ -328,13 +381,13 @@ function renderDbTable() {
         const isTank = h.role === 'tank';
         const isDps = h.role === 'damage';
         const rowBg = isTank ? 'bg-blue-950/5' : (isDps ? 'bg-red-950/5' : 'bg-green-950/5');
-        
+
         const sortedAntis = Object.entries(h.antis).sort((a, b) => a[0].localeCompare(b[0], 'ja'));
-        const antisStr = sortedAntis.map(([k, v]) => `${k}<span class="${v>=4?'text-red-500 font-bold':'text-slate-500'}">(${v})</span>`).join(', ');
+        const antisStr = sortedAntis.map(([k, v]) => `${k}<span class="${v >= 4 ? 'text-red-500 font-bold' : 'text-slate-500'}">(${v})</span>`).join(', ');
         const m = h.matchups;
         const getScoreColor = (s) => s >= 3 ? 'text-blue-400' : (s === 1 ? 'text-red-400' : (s === 0 ? 'text-red-600 font-bold' : 'text-slate-500'));
         const matchupHtml = `<div class="flex gap-1 justify-center font-mono text-[9px]"><span class="${getScoreColor(m.dive)}">D:${m.dive}</span><span class="${getScoreColor(m.rush)}">R:${m.rush}</span><span class="${getScoreColor(m.poke)}">P:${m.poke}</span></div>`;
-        
+
         // データ行：pl-4 (左端から16px) で、ヘッダー・タイトルと完全に一直線になる
         html += `<div class="grid grid-cols-12 ${rowBg} hover:bg-slate-900/80 transition-colors items-center border-b border-slate-900">
             <div class="col-span-4 pl-4 py-3 border-r border-slate-900 flex items-center gap-2">
